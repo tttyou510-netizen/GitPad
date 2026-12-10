@@ -70,9 +70,47 @@ export const gitpadApi = {
     }
   },
 
-  async getCommits(path) {
-    const { data } = await client.get('/git/commits', { params: { path } })
+  async getCommits(path, search = '') {
+    const { data } = await client.get('/git/commits', { params: { path, search } })
     return Array.isArray(data) ? data : []
+  },
+
+  squashCommits(path, count, message) {
+    return postGitCommand('/git/squash', { path, count, message })
+  },
+
+  async getStashes(path) {
+    const { data } = await client.get('/git/stashes', { params: { path } })
+    return Array.isArray(data) ? data : []
+  },
+
+  stashPush(path, message) {
+    return postGitCommand('/git/stash', { path, message })
+  },
+
+  stashApply(path, index) {
+    return postGitCommand('/git/stash-apply', { path, index })
+  },
+
+  stashDrop(path, index) {
+    return postGitCommand('/git/stash-drop', { path, index })
+  },
+
+  pullAll() {
+    return postGitCommand('/repos/pull-all', {})
+  },
+
+  openSystemTarget(path, target) {
+    return postGitCommand('/system/open', { path, target })
+  },
+
+  async getActivePorts() {
+    const { data } = await client.get('/system/ports')
+    return Array.isArray(data) ? data : []
+  },
+
+  killPort(pid) {
+    return postGitCommand('/system/kill-port', { pid })
   },
 
   async getBranches(path) {

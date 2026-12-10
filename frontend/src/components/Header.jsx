@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { RefreshCw, Settings, CheckCircle2, AlertCircle, Power } from 'lucide-react'
+import { RefreshCw, Settings, CheckCircle2, AlertCircle, Power, Cpu, Trash2, X } from 'lucide-react'
 import GitPadLogo from './GitPadLogo'
 
 export default function Header({
@@ -8,8 +8,12 @@ export default function Header({
   onRefresh,
   onOpenSettings,
   onQuit,
+  activePorts = [],
+  onKillPort,
 }) {
   const [confirmQuit, setConfirmQuit] = useState(false)
+  const [showPortsPopover, setShowPortsPopover] = useState(false)
+  const [killingPid, setKillingPid] = useState(null)
 
   const handleQuitClick = () => {
     if (!confirmQuit) {
@@ -19,6 +23,15 @@ export default function Header({
     }
     setConfirmQuit(false)
     onQuit()
+  }
+
+  const handleKill = async (pid) => {
+    setKillingPid(pid)
+    try {
+      await onKillPort(pid)
+    } finally {
+      setKillingPid(null)
+    }
   }
 
   return (
@@ -37,7 +50,73 @@ export default function Header({
       </div>
 
       {/* Account & Actions */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 relative">
+        {/* Active Ports Rescue Pill */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setShowPortsPopover((prev) => !prev)}
+            title="Inspect active local dev ports"
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-mono transition-colors ${
+              activePorts.length > 0
+                ? 'border-[#D29922]/50 bg-[#D29922]/10 text-[#D29922] hover:bg-[#D29922]/20'
+                : 'border-[#30363D] bg-[#0D1117] text-[#8B949E] hover:text-[#E6EDF3]'
+            }`}
+          >
+            <Cpu className="w-3.5 h-3.5" />
+            <span>{activePorts.length} {activePorts.length === 1 ? 'Port' : 'Ports'}</span>
+          </button>
+
+          {/* Active Ports Popover */}
+          {showPortsPopover && (
+            <div className="absolute right-0 top-10 z-50 w-72 rounded-xl border border-[#30363D] bg-[#161B22] shadow-2xl p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between border-b border-[#30363D] pb-2">
+                <span className="font-semibold text-[#E6EDF3] flex items-center gap-1.5">
+                  <Cpu className="w-3.5 h-3.5 text-[#D29922]" />
+                  Active Dev Ports
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowPortsPopover(false)}
+                  className="text-[#8B949E] hover:text-[#E6EDF3]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {activePorts.length === 0 ? (
+                <div className="py-4 text-center text-[#8B949E]">
+                  No active dev ports detected.
+                </div>
+              ) : (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                  {activePorts.map((item) => (
+                    <div
+                      key={`${item.port}-${item.pid}`}
+                      className="flex items-center justify-between rounded-lg border border-[#30363D] bg-[#0D1117] px-2.5 py-1.5"
+                    >
+                      <div>
+                        <span className="font-mono font-bold text-[#3FB950]">:{item.port}</span>
+                        <span className="ml-2 text-[#8B949E]">({item.processName})</span>
+                        <div className="text-[10px] text-[#8B949E] font-mono">PID: {item.pid}</div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={killingPid === item.pid}
+                        onClick={() => handleKill(item.pid)}
+                        className="inline-flex items-center gap-1 rounded bg-[#F85149]/15 border border-[#F85149]/40 hover:bg-[#F85149] hover:text-white text-[#F85149] px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Kill</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {user ? (
           <a
             href={user.html_url}

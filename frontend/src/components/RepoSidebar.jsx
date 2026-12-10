@@ -7,6 +7,7 @@ import {
   FolderGit2,
   Loader2,
   Plus,
+  DownloadCloud,
 } from 'lucide-react'
 
 export default function RepoSidebar({
@@ -14,6 +15,8 @@ export default function RepoSidebar({
   selectedRepo,
   onSelectRepo,
   onOpenCreateRepo,
+  onPullAll,
+  isPullingAll,
   isLoading,
 }) {
   const [query, setQuery] = useState('')
@@ -46,6 +49,16 @@ export default function RepoSidebar({
             <span className="text-[11px] font-medium text-[#8B949E] bg-[#0D1117] border border-[#30363D] rounded-full px-2 py-0.5">
               {localCount}/{repos.length} local
             </span>
+            <button
+              type="button"
+              disabled={isPullingAll}
+              onClick={onPullAll}
+              title="Pull all local repositories at once"
+              className="inline-flex items-center gap-1 rounded-md bg-[#2F81F7] hover:bg-[#388BFD] px-2 py-1 text-[11px] font-semibold text-white transition-colors disabled:opacity-50"
+            >
+              <DownloadCloud className={`w-3 h-3 ${isPullingAll ? 'animate-bounce' : ''}`} />
+              <span>Pull All</span>
+            </button>
             <button
               type="button"
               onClick={onOpenCreateRepo}

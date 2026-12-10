@@ -7,12 +7,20 @@ import com.gitpad.backend.dto.CommandResult;
 import com.gitpad.backend.dto.CommitInfo;
 import com.gitpad.backend.dto.CreateRepoRequest;
 import com.gitpad.backend.dto.GitHubUser;
+import com.gitpad.backend.dto.KillPortRequest;
+import com.gitpad.backend.dto.OpenSystemRequest;
+import com.gitpad.backend.dto.PortProcess;
 import com.gitpad.backend.dto.RepoInfo;
 import com.gitpad.backend.dto.RevertRequest;
+import com.gitpad.backend.dto.SquashRequest;
+import com.gitpad.backend.dto.StashItem;
+import com.gitpad.backend.dto.StashRequest;
 import com.gitpad.backend.service.ConfigService;
 import com.gitpad.backend.service.FolderPickerService;
 import com.gitpad.backend.service.GitHubSyncService;
 import com.gitpad.backend.service.GitOperationsService;
+import com.gitpad.backend.service.PortManagementService;
+import com.gitpad.backend.service.SystemLauncherService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -34,6 +42,8 @@ public class GitPadController {
     private final GitHubSyncService syncService;
     private final GitOperationsService gitOperations;
     private final FolderPickerService folderPickerService;
+    private final SystemLauncherService systemLauncherService;
+    private final PortManagementService portManagementService;
     private final ConfigurableApplicationContext applicationContext;
 
     // --- Config Endpoints ---
@@ -97,6 +107,12 @@ public class GitPadController {
         }
     }
 
+    @PostMapping("/repos/pull-all")
+    public ResponseEntity<CommandResult> pullAllRepos() {
+        List<RepoInfo> repos = syncService.fetchAndMatchRepos();
+        return toCommandResponse(gitOperations.pullAllRepos(repos));
+    }
+
     // --- Git Operations Endpoints ---
     @PostMapping("/git/push")
     public ResponseEntity<CommandResult> quickPush(@RequestBody Map<String, String> payload) {
@@ -123,8 +139,37 @@ public class GitPadController {
     }
 
     @GetMapping("/git/commits")
-    public ResponseEntity<List<CommitInfo>> getCommits(@RequestParam("path") String path) {
-        return ResponseEntity.ok(gitOperations.getCommits(path));
+    public ResponseEntity<List<CommitInfo>> getCommits(
+            @RequestParam("path") String path,
+            @RequestParam(value = "search", required = false) String search
+    ) {
+        return ResponseEntity.ok(gitOperations.getCommits(path, search));
+    }
+
+    @PostMapping("/git/squash")
+    public ResponseEntity<CommandResult> squashCommits(@RequestBody SquashRequest request) {
+        int count = (request.count() != null && request.count() >= 2) ? request.count() : 2;
+        return toCommandResponse(gitOperations.squashCommits(request.path(), count, request.message()));
+    }
+
+    @GetMapping("/git/stashes")
+    public ResponseEntity<List<StashItem>> getStashes(@RequestParam("path") String path) {
+        return ResponseEntity.ok(gitOperations.getStashes(path));
+    }
+
+    @PostMapping("/git/stash")
+    public ResponseEntity<CommandResult> stashPush(@RequestBody StashRequest request) {
+        return toCommandResponse(gitOperations.stashPush(request.path(), request.message()));
+    }
+
+    @PostMapping("/git/stash-apply")
+    public ResponseEntity<CommandResult> stashApply(@RequestBody StashRequest request) {
+        return toCommandResponse(gitOperations.stashApply(request.path(), request.index()));
+    }
+
+    @PostMapping("/git/stash-drop")
+    public ResponseEntity<CommandResult> stashDrop(@RequestBody StashRequest request) {
+        return toCommandResponse(gitOperations.stashDrop(request.path(), request.index()));
     }
 
     @GetMapping("/git/branches")
@@ -144,6 +189,21 @@ public class GitPadController {
     }
 
     // --- Desktop App Lifecycle & Native Helpers ---
+    @PostMapping("/system/open")
+    public ResponseEntity<CommandResult> openTarget(@RequestBody OpenSystemRequest request) {
+        return toCommandResponse(systemLauncherService.openTarget(request.path(), request.target()));
+    }
+
+    @GetMapping("/system/ports")
+    public ResponseEntity<List<PortProcess>> getActivePorts() {
+        return ResponseEntity.ok(portManagementService.getActiveDevPorts());
+    }
+
+    @PostMapping("/system/kill-port")
+    public ResponseEntity<CommandResult> killPort(@RequestBody KillPortRequest request) {
+        return toCommandResponse(portManagementService.killPortProcess(request.pid()));
+    }
+
     @PostMapping("/system/pick-folder")
     public ResponseEntity<?> pickFolder(@RequestBody(required = false) Map<String, String> payload) {
         String initialPath = payload != null ? payload.get("initialPath") : null;

@@ -13,6 +13,11 @@ import {
   Check,
   ChevronDown,
   FolderOpen,
+  Code,
+  Terminal,
+  Folder,
+  Archive,
+  Trash2,
 } from 'lucide-react'
 
 const COMMIT_PREFIXES = ['feat:', 'fix:', 'refactor:', 'ui:']
@@ -20,6 +25,7 @@ const COMMIT_PREFIXES = ['feat:', 'fix:', 'refactor:', 'ui:']
 export default function ActionDeck({
   repo,
   branches,
+  stashes = [],
   workspacePath,
   busyAction,
   onQuickPush,
@@ -28,10 +34,16 @@ export default function ActionDeck({
   onClone,
   onSwitchBranch,
   onCreateBranch,
+  onOpenTarget,
+  onStashPush,
+  onStashApply,
+  onStashDrop,
 }) {
   const [commitMessage, setCommitMessage] = useState('')
   const [showBranchCreator, setShowBranchCreator] = useState(false)
   const [newBranchName, setNewBranchName] = useState('')
+  const [showStashDrawer, setShowStashDrawer] = useState(false)
+  const [stashNameInput, setStashNameInput] = useState('')
 
   if (!repo) {
     return (
@@ -134,15 +146,76 @@ export default function ActionDeck({
           )}
         </div>
 
-        <a
-          href={repo.htmlUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#30363D] bg-[#161B22] px-3 py-1.5 text-xs font-medium text-[#E6EDF3] hover:border-[#2F81F7]/60 hover:text-[#2F81F7] transition-colors"
-        >
-          <span>Open on GitHub</span>
-          <ExternalLink className="w-3.5 h-3.5" />
-        </a>
+        <div className="flex items-center gap-2">
+          {repo.isLocal && (
+            <div className="flex items-center gap-1 bg-[#161B22] border border-[#30363D] rounded-lg p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => onOpenTarget?.('vscode')}
+                title="Open in VS Code (code .)"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 hover:bg-[#0D1117] text-[#8B949E] hover:text-[#2F81F7] transition-colors"
+              >
+                <Code className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">VS Code</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenTarget?.('idea')}
+                title="Open in IntelliJ IDEA"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 hover:bg-[#0D1117] text-[#8B949E] hover:text-[#A371F7] transition-colors"
+              >
+                <span className="font-bold font-mono text-[11px]">IJ</span>
+                <span className="hidden sm:inline">IntelliJ</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenTarget?.('terminal')}
+                title="Open CMD Terminal in repo folder"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 hover:bg-[#0D1117] text-[#8B949E] hover:text-[#3FB950] transition-colors"
+              >
+                <Terminal className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Terminal</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenTarget?.('explorer')}
+                title="Open in Windows Explorer"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 hover:bg-[#0D1117] text-[#8B949E] hover:text-[#D29922] transition-colors"
+              >
+                <Folder className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Folder</span>
+              </button>
+            </div>
+          )}
+
+          {repo.isLocal && (
+            <button
+              type="button"
+              onClick={() => setShowStashDrawer((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                showStashDrawer
+                  ? 'border-[#2F81F7] bg-[#2F81F7]/15 text-[#E6EDF3]'
+                  : 'border-[#30363D] bg-[#161B22] text-[#8B949E] hover:text-[#E6EDF3] hover:border-[#8B949E]/60'
+              }`}
+            >
+              <Archive className="w-3.5 h-3.5 text-[#D29922]" />
+              <span>Stashes</span>
+              <span className="rounded-full bg-[#0D1117] border border-[#30363D] px-1.5 py-0.2 text-[10px] font-mono text-[#E6EDF3]">
+                {stashes.length}
+              </span>
+            </button>
+          )}
+
+          <a
+            href={repo.htmlUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#30363D] bg-[#161B22] px-3 py-1.5 text-xs font-medium text-[#E6EDF3] hover:border-[#2F81F7]/60 hover:text-[#2F81F7] transition-colors"
+          >
+            <span>Open on GitHub</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </div>
       </div>
 
       {/* Main Deck Content */}
@@ -180,12 +253,104 @@ export default function ActionDeck({
       ) : (
         <>
           {/* Local Path Pill */}
-          <div className="text-[11px] font-mono text-[#8B949E] flex items-center gap-2">
-            <span className="text-[#8B949E]/70">Local path:</span>
-            <span className="px-2 py-0.5 rounded bg-[#161B22] border border-[#30363D] text-[#E6EDF3]/90 truncate">
-              {repo.localPath}
-            </span>
+          <div className="text-[11px] font-mono text-[#8B949E] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[#8B949E]/70">Local path:</span>
+              <span className="px-2 py-0.5 rounded bg-[#161B22] border border-[#30363D] text-[#E6EDF3]/90 truncate">
+                {repo.localPath}
+              </span>
+            </div>
           </div>
+
+          {/* Stashes Drawer / Manager Panel */}
+          {showStashDrawer && (
+            <div className="rounded-xl border border-[#D29922]/40 bg-[#161B22] p-4 space-y-3">
+              <div className="flex items-center justify-between border-b border-[#30363D] pb-2">
+                <span className="text-xs font-semibold text-[#E6EDF3] flex items-center gap-1.5">
+                  <Archive className="w-4 h-4 text-[#D29922]" />
+                  Named Stashes ({stashes.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowStashDrawer(false)}
+                  className="text-[#8B949E] hover:text-[#E6EDF3]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Create Stash Form */}
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={stashNameInput}
+                  onChange={(e) => setStashNameInput(e.target.value)}
+                  placeholder="Stash description / label (e.g. WIP auth fix)..."
+                  className="flex-1 rounded-lg border border-[#30363D] bg-[#0D1117] px-3 py-1.5 text-xs text-[#E6EDF3] placeholder-[#8B949E] focus:outline-none focus:border-[#2F81F7]"
+                />
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={async () => {
+                    await onStashPush?.(stashNameInput)
+                    setStashNameInput('')
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#D29922] hover:bg-[#E3B341] px-3 py-1.5 text-xs font-semibold text-black transition-colors disabled:opacity-50"
+                >
+                  <Archive className="w-3.5 h-3.5" />
+                  <span>Save Stash</span>
+                </button>
+              </div>
+
+              {/* Stashes List */}
+              {stashes.length === 0 ? (
+                <div className="py-3 text-center text-xs text-[#8B949E]">
+                  No saved stashes found for this repository.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
+                  {stashes.map((s) => (
+                    <div
+                      key={s.index}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-[#30363D] bg-[#0D1117] p-2.5 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 font-mono text-[11px]">
+                          <span className="text-[#2F81F7] font-bold">{s.index}</span>
+                          {s.branch && (
+                            <span className="rounded bg-[#161B22] border border-[#30363D] px-1.5 py-0.2 text-[#8B949E]">
+                              {s.branch}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[#E6EDF3] mt-0.5 truncate">{s.message}</p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => onStashApply?.(s.index)}
+                          className="rounded-md border border-[#3FB950]/50 bg-[#238636]/20 px-2 py-1 text-[11px] font-medium text-[#3FB950] hover:bg-[#238636] hover:text-white transition-colors disabled:opacity-50"
+                        >
+                          Apply
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => onStashDrop?.(s.index)}
+                          className="rounded-md border border-[#F85149]/40 bg-[#F85149]/15 p-1 text-[#F85149] hover:bg-[#F85149] hover:text-white transition-colors disabled:opacity-50"
+                          title="Drop stash"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* 4 Tactile Action Buttons */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

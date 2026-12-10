@@ -4,6 +4,7 @@ import com.gitpad.backend.dto.BranchListResponse;
 import com.gitpad.backend.dto.CommandResult;
 import com.gitpad.backend.dto.CommitInfo;
 import com.gitpad.backend.dto.RepoInfo;
+import com.gitpad.backend.dto.StashItem;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -58,6 +59,31 @@ public class GitOperationsService {
         }
         String token = configService.getConfig().githubToken();
         return gitExecutor.executeAuthenticated(path, List.of("git", "pull"), token);
+    }
+
+    public CommandResult pullAllRepos(List<RepoInfo> allRepos) {
+        List<RepoInfo> localRepos = allRepos.stream().filter(RepoInfo::isLocal).toList();
+        if (localRepos.isEmpty()) {
+            return new CommandResult(true, "No local repositories found to pull.");
+        }
+
+        StringBuilder summary = new StringBuilder();
+        boolean allSuccess = true;
+        int successCount = 0;
+
+        for (RepoInfo repo : localRepos) {
+            CommandResult res = pull(repo.localPath());
+            if (res.success()) {
+                successCount++;
+                summary.append("[OK] ").append(repo.name()).append(": ").append(res.output()).append("\n");
+            } else {
+                allSuccess = false;
+                summary.append("[FAILED] ").append(repo.name()).append(": ").append(res.output()).append("\n");
+            }
+        }
+
+        String finalMessage = "Pulled " + successCount + "/" + localRepos.size() + " repositories.\n\n" + summary.toString().trim();
+        return new CommandResult(allSuccess, finalMessage);
     }
 
     public CommandResult status(String path) {
@@ -159,13 +185,25 @@ public class GitOperationsService {
     }
 
     public List<CommitInfo> getCommits(String path) {
+        return getCommits(path, null);
+    }
+
+    public List<CommitInfo> getCommits(String path, String search) {
         if (isBlank(path)) {
             return List.of();
         }
-        CommandResult result = gitExecutor.execute(
-                path,
-                List.of("git", "log", "-n", "20", "--pretty=format:%h|%an|%ar|%s")
-        );
+        List<String> cmd = new ArrayList<>();
+        cmd.add("git");
+        cmd.add("log");
+        cmd.add("-n");
+        cmd.add("30");
+        if (!isBlank(search)) {
+            cmd.add("--grep=" + search.trim());
+            cmd.add("-i");
+        }
+        cmd.add("--pretty=format:%h|%an|%ar|%s");
+
+        CommandResult result = gitExecutor.execute(path, cmd);
 
         if (!result.success() || EMPTY_OUTPUT_SENTINEL.equals(result.output())) {
             return List.of();
@@ -185,6 +223,90 @@ public class GitOperationsService {
             }
         }
         return commits;
+    }
+
+    public CommandResult squashCommits(String path, int count, String message) {
+        if (isBlank(path)) {
+            return new CommandResult(false, "Repository local path is required.");
+        }
+        if (count < 2) {
+            return new CommandResult(false, "Must squash at least 2 commits.");
+        }
+        String commitMsg = isBlank(message) ? "Squashed " + count + " commits" : message.trim();
+
+        CommandResult reset = gitExecutor.execute(path, List.of("git", "reset", "--soft", "HEAD~" + count));
+        if (!reset.success()) {
+            return reset;
+        }
+
+        return gitExecutor.execute(path, List.of("git", "commit", "-m", commitMsg));
+    }
+
+    public List<StashItem> getStashes(String path) {
+        if (isBlank(path)) {
+            return List.of();
+        }
+        CommandResult result = gitExecutor.execute(path, List.of("git", "stash", "list"));
+        if (!result.success() || isBlank(result.output()) || EMPTY_OUTPUT_SENTINEL.equals(result.output())) {
+            return List.of();
+        }
+
+        List<StashItem> stashes = new ArrayList<>();
+        for (String line : result.output().split("\\R")) {
+            if (line.isBlank()) continue;
+            int colon1 = line.indexOf(':');
+            if (colon1 != -1) {
+                String index = line.substring(0, colon1).trim();
+                String rest = line.substring(colon1 + 1).trim();
+                String branch = "";
+                String message = rest;
+                if (rest.startsWith("WIP on ")) {
+                    int colon2 = rest.indexOf(':', 7);
+                    if (colon2 != -1) {
+                        branch = rest.substring(7, colon2).trim();
+                        message = rest.substring(colon2 + 1).trim();
+                    } else {
+                        branch = rest.substring(7).trim();
+                    }
+                } else if (rest.startsWith("On ")) {
+                    int colon2 = rest.indexOf(':', 3);
+                    if (colon2 != -1) {
+                        branch = rest.substring(3, colon2).trim();
+                        message = rest.substring(colon2 + 1).trim();
+                    } else {
+                        branch = rest.substring(3).trim();
+                    }
+                }
+                stashes.add(new StashItem(index, branch, message));
+            }
+        }
+        return stashes;
+    }
+
+    public CommandResult stashPush(String path, String message) {
+        if (isBlank(path)) {
+            return new CommandResult(false, "Repository local path is required.");
+        }
+        List<String> cmd = isBlank(message)
+                ? List.of("git", "stash", "push")
+                : List.of("git", "stash", "push", "-m", message.trim());
+        return gitExecutor.execute(path, cmd);
+    }
+
+    public CommandResult stashApply(String path, String index) {
+        if (isBlank(path)) {
+            return new CommandResult(false, "Repository local path is required.");
+        }
+        String stashIdx = isBlank(index) ? "stash@{0}" : index.trim();
+        return gitExecutor.execute(path, List.of("git", "stash", "apply", stashIdx));
+    }
+
+    public CommandResult stashDrop(String path, String index) {
+        if (isBlank(path)) {
+            return new CommandResult(false, "Repository local path is required.");
+        }
+        String stashIdx = isBlank(index) ? "stash@{0}" : index.trim();
+        return gitExecutor.execute(path, List.of("git", "stash", "drop", stashIdx));
     }
 
     public BranchListResponse getBranches(String path) {

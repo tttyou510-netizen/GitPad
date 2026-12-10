@@ -16,7 +16,11 @@ export default function App() {
   const [selectedRepoName, setSelectedRepoName] = useState(null)
 
   const [commits, setCommits] = useState([])
+  const [commitSearchQuery, setCommitSearchQuery] = useState('')
   const [branches, setBranches] = useState([])
+  const [stashes, setStashes] = useState([])
+  const [activePorts, setActivePorts] = useState([])
+  const [isPullingAll, setIsPullingAll] = useState(false)
 
   const [isSyncing, setIsSyncing] = useState(false)
   const [isLoadingDetails, setIsLoadingDetails] = useState(false)
@@ -47,23 +51,36 @@ export default function App() {
     ])
   }, [])
 
-  const loadRepoDetails = useCallback(async (repo) => {
+  const loadActivePorts = useCallback(async () => {
+    try {
+      const ports = await gitpadApi.getActivePorts()
+      setActivePorts(ports)
+    } catch {
+      setActivePorts([])
+    }
+  }, [])
+
+  const loadRepoDetails = useCallback(async (repo, search = '') => {
     if (!repo || !repo.isLocal || !repo.localPath) {
       setCommits([])
       setBranches([])
+      setStashes([])
       return
     }
     setIsLoadingDetails(true)
     try {
-      const [commitList, branchData] = await Promise.all([
-        gitpadApi.getCommits(repo.localPath),
+      const [commitList, branchData, stashList] = await Promise.all([
+        gitpadApi.getCommits(repo.localPath, search),
         gitpadApi.getBranches(repo.localPath),
+        gitpadApi.getStashes(repo.localPath),
       ])
       setCommits(commitList)
       setBranches(branchData.branches || [])
+      setStashes(stashList || [])
     } catch {
       setCommits([])
       setBranches([])
+      setStashes([])
     } finally {
       setIsLoadingDetails(false)
     }
@@ -123,11 +140,12 @@ export default function App() {
     }
 
     bootstrap()
-  }, [syncWorkspace])
+    loadActivePorts()
+  }, [syncWorkspace, loadActivePorts])
 
   useEffect(() => {
-    loadRepoDetails(selectedRepo)
-  }, [selectedRepo?.fullName, selectedRepo?.localPath, selectedRepo?.currentBranch, loadRepoDetails])
+    loadRepoDetails(selectedRepo, commitSearchQuery)
+  }, [selectedRepo?.fullName, selectedRepo?.localPath, selectedRepo?.currentBranch, commitSearchQuery, loadRepoDetails])
 
   const handleSaveConfig = async (newConfig) => {
     try {
@@ -263,6 +281,86 @@ export default function App() {
       successMsg: `Reverted commit ${hash}`,
     })
 
+  const handleSquashCommits = (count, message) =>
+    runGitAction({
+      actionKey: 'squash',
+      commandLabel: `git reset --soft HEAD~${count} && git commit -m "${message || `Squashed ${count} commits`}"`,
+      executor: () => gitpadApi.squashCommits(selectedRepo.localPath, count, message),
+      successMsg: `Squashed last ${count} commits into one`,
+    })
+
+  const handleStashPush = (message) =>
+    runGitAction({
+      actionKey: 'stash-push',
+      commandLabel: message ? `git stash push -m "${message}"` : 'git stash push',
+      executor: () => gitpadApi.stashPush(selectedRepo.localPath, message),
+      successMsg: 'Changes stashed successfully',
+    })
+
+  const handleStashApply = (index) =>
+    runGitAction({
+      actionKey: `stash-apply:${index}`,
+      commandLabel: `git stash apply ${index}`,
+      executor: () => gitpadApi.stashApply(selectedRepo.localPath, index),
+      successMsg: `Applied ${index}`,
+    })
+
+  const handleStashDrop = (index) =>
+    runGitAction({
+      actionKey: `stash-drop:${index}`,
+      commandLabel: `git stash drop ${index}`,
+      executor: () => gitpadApi.stashDrop(selectedRepo.localPath, index),
+      successMsg: `Dropped ${index}`,
+    })
+
+  const handlePullAll = async () => {
+    setIsPullingAll(true)
+    try {
+      const res = await gitpadApi.pullAll()
+      appendLog('git pull (all local repositories)', res)
+      if (res.success) {
+        toast.success('Pulled latest changes for all local repositories!')
+      } else {
+        toast.error('Pull All completed with some errors.')
+      }
+      await syncWorkspace(selectedRepo?.fullName)
+    } catch {
+      toast.error('Failed to execute Pull All.')
+    } finally {
+      setIsPullingAll(false)
+    }
+  }
+
+  const handleOpenTarget = async (target) => {
+    if (!selectedRepo || !selectedRepo.localPath) return
+    try {
+      const res = await gitpadApi.openSystemTarget(selectedRepo.localPath, target)
+      appendLog(`open ${target} (${selectedRepo.name})`, res)
+      if (res.success) {
+        toast.success(`Launched ${target}`)
+      } else {
+        toast.error(res.output || `Could not open ${target}`)
+      }
+    } catch {
+      toast.error(`Failed to launch ${target}`)
+    }
+  }
+
+  const handleKillPort = async (pid) => {
+    try {
+      const res = await gitpadApi.killPort(pid)
+      appendLog(`taskkill /F /PID ${pid}`, res)
+      if (res.success) {
+        toast.success(`Killed process PID ${pid}`)
+        await loadActivePorts()
+      } else {
+        toast.error(res.output || `Could not kill PID ${pid}`)
+      }
+    } catch {
+      toast.error(`Failed to kill process PID ${pid}`)
+    }
+  }
+
   if (isShuttingDown) {
     return (
       <div className="h-screen w-screen flex items-center justify-center bg-[#0D1117] text-[#E6EDF3] p-6">
@@ -284,6 +382,8 @@ export default function App() {
         onRefresh={() => syncWorkspace(selectedRepo?.fullName)}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onQuit={handleQuit}
+        activePorts={activePorts}
+        onKillPort={handleKillPort}
       />
 
       {/* Main 3-Column Control Area */}
@@ -293,12 +393,15 @@ export default function App() {
           selectedRepo={selectedRepo}
           onSelectRepo={(repo) => setSelectedRepoName(repo.fullName)}
           onOpenCreateRepo={() => setIsCreateRepoOpen(true)}
+          onPullAll={handlePullAll}
+          isPullingAll={isPullingAll}
           isLoading={isSyncing}
         />
 
         <ActionDeck
           repo={selectedRepo}
           branches={branches}
+          stashes={stashes}
           workspacePath={config.workspacePath}
           busyAction={busyAction}
           onQuickPush={handleQuickPush}
@@ -307,6 +410,10 @@ export default function App() {
           onClone={handleClone}
           onSwitchBranch={handleSwitchBranch}
           onCreateBranch={handleCreateBranch}
+          onOpenTarget={handleOpenTarget}
+          onStashPush={handleStashPush}
+          onStashApply={handleStashApply}
+          onStashDrop={handleStashDrop}
         />
 
         <CommitTimeline
@@ -315,6 +422,9 @@ export default function App() {
           isLoading={isLoadingDetails}
           busyAction={busyAction}
           onRevert={handleRevert}
+          searchQuery={commitSearchQuery}
+          onSearchChange={setCommitSearchQuery}
+          onSquashCommits={handleSquashCommits}
         />
       </main>
 
